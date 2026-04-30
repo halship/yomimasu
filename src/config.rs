@@ -6,12 +6,16 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Deserialize, Serialize)]
 pub struct Config {
     pub relay_urls: Vec<String>,
+    pub voicevox_api_url: String,
+    pub voicevox_speaker: i32,
 }
 
 impl Default for Config {
     fn default() -> Self {
         Self {
-            relay_urls: Vec::new(),
+            relay_urls: vec!["wss://yabu.me/".to_string()],
+            voicevox_api_url: "http://localhost:50021".to_string(),
+            voicevox_speaker: 3,
         }
     }
 }
@@ -32,6 +36,10 @@ impl Config {
         let mut path = config_dir.clone();
         path.push("config.toml");
 
+        if !fs::exists(&config_dir)? {
+            fs::create_dir(config_dir).context("failed to create config directory")?;
+        }
+
         if fs::exists(&path)? {
             let content = fs::read_to_string(&path)
                 .with_context(|| format!("failed to read config: {}", path.display()))?;
@@ -40,7 +48,6 @@ impl Config {
         } else {
             let config = Config::default();
             let content = toml::to_string_pretty(&config)?;
-            fs::create_dir(config_dir).context("failed to create config directory")?;
             fs::write(&path, content).context("failed to write default config")?;
             Ok(config)
         }

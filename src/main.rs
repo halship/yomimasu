@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use crate::{cli::Args, config::Config};
 use anyhow::{Context, Result};
 use clap::Parser;
@@ -8,6 +10,7 @@ use tracing_subscriber::EnvFilter;
 mod cli;
 mod config;
 mod timeline;
+mod voice;
 
 #[tokio::main]
 async fn main() -> Result<()> {
@@ -17,7 +20,7 @@ async fn main() -> Result<()> {
 
     let args = Args::parse();
 
-    let config = Config::load(args.config)?;
+    let config = Arc::new(Config::load(args.config)?);
 
     tracing_subscriber::fmt()
         .with_env_filter(EnvFilter::from_default_env())
@@ -28,7 +31,8 @@ async fn main() -> Result<()> {
 
     let nostr_task = {
         let cancel = cancel.clone();
-        tokio::spawn(async move { timeline::run(&config, cancel).await })
+        let config = config.clone();
+        tokio::spawn(async move { timeline::run(config, cancel).await })
     };
 
     select! {
