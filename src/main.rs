@@ -1,6 +1,9 @@
 use std::sync::Arc;
 
-use crate::{cli::Args, config::Config};
+use crate::{
+    cli::Args,
+    config::{Config, create_config_file},
+};
 use anyhow::Context;
 use clap::Parser;
 use tokio::select;
@@ -19,6 +22,13 @@ async fn main() -> anyhow::Result<()> {
         .expect("failed to install rustls crypto provider");
 
     let args = Args::parse();
+
+    if args.create_config_file {
+        create_config_file()?;
+        println!("success to create config file");
+        return Ok(());
+    }
+
     let config = Arc::new(Config::load(args.config)?);
 
     let env_filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
