@@ -2,7 +2,7 @@ use crate::{
     config::Config,
     voice::{self, VoiceJob},
 };
-use anyhow::{Context, Result};
+use anyhow::Context;
 use nostr_sdk::prelude::*;
 use once_cell::sync::Lazy;
 use regex::Regex;
@@ -10,8 +10,10 @@ use rodio::{DeviceSinkBuilder, Player};
 use std::{collections::HashSet, sync::Arc, time::Duration};
 use tokio::{
     select,
-    sync::mpsc::error::TrySendError,
-    sync::{Mutex, mpsc},
+    sync::{
+        Mutex,
+        mpsc::{self, Sender, error::TrySendError},
+    },
 };
 use tokio_util::sync::CancellationToken;
 
@@ -19,7 +21,7 @@ static URL_RE: Lazy<Regex> =
     Lazy::new(|| Regex::new(r"https?://[A-Za-z0-9\-\._~:/\?#\[\]@!\$&'\(\)\*\+,;=%]+").unwrap());
 static NOSTR_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"nostr:[a-z0-9]+").unwrap());
 
-pub async fn run(config: Arc<Config>, cancel: CancellationToken) -> Result<()> {
+pub async fn run(config: Arc<Config>, cancel: CancellationToken) -> anyhow::Result<()> {
     // プレイヤーオブジェクトを作成
     let mut handle =
         DeviceSinkBuilder::open_default_sink().context("failed to open default audio stream")?;
@@ -27,19 +29,11 @@ pub async fn run(config: Arc<Config>, cancel: CancellationToken) -> Result<()> {
     let player = Player::connect_new(&handle.mixer());
 
     // 読み上げジョブ設定
-    let (tx, mut rx) = mpsc::channel::<VoiceJob>(config.speech.queue_size);
-    let tx_config = Arc::clone(&config);
+    let (tx, rx) = mpsc::channel::<VoiceJob>(config.speech.queue_size);
+    let tx_config = config.clone();
     let http_client = reqwest::Client::new();
     tokio::spawn(async move {
-        while let Some(job) = rx.recv().await {
-            if let Err(err) =
-                voice::play_voice(&player, &http_client, &tx_config.speech, &job.text).await
-            {
-                tracing::warn!("voice failed: {err}");
-            }
-        }
-
-        tracing::info!("voice worker stopped");
+        voice::run_voice_job(rx, &player, &http_client, &tx_config.speech).await;
     });
 
     // クライアント設定
@@ -81,33 +75,7 @@ pub async fn run(config: Arc<Config>, cancel: CancellationToken) -> Result<()> {
                 let event_ids = event_ids.clone();
 
                 async move {
-                    match notification {
-                        RelayPoolNotification::Event { event, .. } => {
-                            let mut event_ids = event_ids.lock().await;
-                            if event_ids.contains(&event.id) {
-                                return Ok(false);
-                            } else {
-                                event_ids.insert(event.id);
-                            }
-
-                            let content = sanitize(&event.content);
-                            tracing::debug!("sanitized: {}", content);
-
-                            // 投稿内容を読み上げ
-                            let job = VoiceJob { text: content };
-                            match tx.try_send(job) {
-                                Ok(_) => {},
-                                Err(TrySendError::Full(_job)) => {
-                                    tracing::warn!("full speech queue");
-                                }
-                                Err(TrySendError::Closed(_job)) => {
-                                    tracing::warn!("closed speech queue");
-                                }
-                            }
-                        }
-                        _ => (),
-                    };
-                    Ok(false)
+                    handle_notifications(notification, tx, event_ids).await
                 }
             }) => {
                 result?;
@@ -136,7 +104,7 @@ fn sanitize(content: &str) -> String {
 async fn get_follow_list(
     nostr_client: &nostr_sdk::Client,
     config: &Config,
-) -> Result<Vec<PublicKey>> {
+) -> anyhow::Result<Vec<PublicKey>> {
     let pubkey = PublicKey::parse(&config.nostr.npub).context("invalid npub")?;
     let filter = Filter::new().author(pubkey).kind(Kind::ContactList);
 
@@ -164,4 +132,38 @@ async fn get_follow_list(
         }
         None => Ok(Vec::new()),
     }
+}
+
+async fn handle_notifications(
+    notification: RelayPoolNotification,
+    tx: Sender<VoiceJob>,
+    event_ids: Arc<Mutex<HashSet<EventId>>>,
+) -> Result<bool, Box<dyn std::error::Error>> {
+    match notification {
+        RelayPoolNotification::Event { event, .. } => {
+            let mut event_ids = event_ids.lock().await;
+            if event_ids.contains(&event.id) {
+                return Ok(false);
+            } else {
+                event_ids.insert(event.id);
+            }
+
+            let content = sanitize(&event.content);
+            tracing::debug!("sanitized: {}", content);
+
+            // 投稿内容を読み上げ
+            let job = VoiceJob { text: content };
+            match tx.try_send(job) {
+                Ok(_) => {}
+                Err(TrySendError::Full(_job)) => {
+                    tracing::warn!("full speech queue");
+                }
+                Err(TrySendError::Closed(_job)) => {
+                    tracing::warn!("closed speech queue");
+                }
+            }
+        }
+        _ => (),
+    };
+    Ok(false)
 }

@@ -1,6 +1,6 @@
 use std::{fs, path::PathBuf};
 
-use anyhow::{Context, Result, anyhow};
+use anyhow::{Context, anyhow};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -41,7 +41,7 @@ impl Default for Config {
 }
 
 impl Config {
-    pub fn load(path: Option<PathBuf>) -> Result<Self> {
+    pub fn load(path: Option<PathBuf>) -> anyhow::Result<Self> {
         if let Some(path) = &path {
             let content = fs::read_to_string(path)
                 .with_context(|| format!("failed to read config: {}", path.display()))?;

@@ -1,19 +1,35 @@
 use crate::config::SpeechConfig;
-use anyhow::{Context, Result};
+use anyhow::Context;
 use reqwest::Client;
 use rodio::{Decoder, Player, Source, source::Zero};
 use std::{io::Cursor, time::Duration};
+use tokio::sync::mpsc::Receiver;
 
 pub struct VoiceJob {
     pub text: String,
 }
 
-pub async fn play_voice(
+pub async fn run_voice_job(
+    mut rx: Receiver<VoiceJob>,
+    player: &Player,
+    client: &Client,
+    config: &SpeechConfig,
+) {
+    while let Some(job) = rx.recv().await {
+        if let Err(err) = play_voice(player, client, config, &job.text).await {
+            tracing::warn!("voice failed: {err}");
+        }
+    }
+
+    tracing::info!("voice worker stopped");
+}
+
+async fn play_voice(
     player: &Player,
     client: &Client,
     config: &SpeechConfig,
     text: &str,
-) -> Result<()> {
+) -> anyhow::Result<()> {
     let audio_query = get_audio_query(client, config, text).await?;
     let voice_data = get_synthesis(client, config, audio_query).await?;
     let cursor = Cursor::new(voice_data);
@@ -32,7 +48,11 @@ pub async fn play_voice(
     Ok(())
 }
 
-pub async fn get_audio_query(client: &Client, config: &SpeechConfig, text: &str) -> Result<String> {
+async fn get_audio_query(
+    client: &Client,
+    config: &SpeechConfig,
+    text: &str,
+) -> anyhow::Result<String> {
     let params = [("text", text), ("speaker", &config.speaker.to_string())];
     let res = client
         .post(format!("{}/audio_query", config.api_url))
@@ -44,11 +64,11 @@ pub async fn get_audio_query(client: &Client, config: &SpeechConfig, text: &str)
     res.text().await.context("failed to get response text")
 }
 
-pub async fn get_synthesis(
+async fn get_synthesis(
     client: &Client,
     config: &SpeechConfig,
     audio_query: String,
-) -> Result<Vec<u8>> {
+) -> anyhow::Result<Vec<u8>> {
     let params = [("speaker", &config.speaker.to_string())];
     let res = client
         .post(format!("{}/synthesis", config.api_url))

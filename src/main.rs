@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use crate::{cli::Args, config::Config};
-use anyhow::{Context, Result};
+use anyhow::Context;
 use clap::Parser;
 use tokio::select;
 use tokio_util::sync::CancellationToken;
@@ -13,7 +13,7 @@ mod timeline;
 mod voice;
 
 #[tokio::main]
-async fn main() -> Result<()> {
+async fn main() -> anyhow::Result<()> {
     rustls::crypto::ring::default_provider()
         .install_default()
         .expect("failed to install rustls crypto provider");
