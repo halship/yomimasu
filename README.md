@@ -5,6 +5,7 @@ VOICEVOXに接続してNostrのkind:1イベントを読み上げるCLIアプリ�
 ※別途VOICEVOX(もしくはVOICEVOX Engine)を起動する必要があります。
 
 設定ファイルは標準で以下に格納されます。
+(設定ファイル名は標準では`config.toml`)
 
 - Windows: `%USERPROFILE%\AppData\Local\yomimasu`
 - Linux: `$XDG_CONFIG_HOME/yomimasu` or `$HOME/.config/yomimasu`
@@ -15,6 +16,7 @@ VOICEVOXに接続してNostrのkind:1イベントを読み上げるCLIアプリ�
 ## 設定ファイル例
 
 ```
+[nostr]
 relay_urls = [
     "wss://relay-jp.nostr.wirednet.jp/",
     "wss://yabu.me/",
@@ -23,8 +25,11 @@ relay_urls = [
     "wss://nos.lol/",
     "wss://r.kojira.io/",
 ]
-npub = "npubxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+npub = "npub1xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
 use_follow_list = true
-voicevox_api_url = "http://localhost:50021"
-voicevox_speaker = 3
+
+[speech]
+api_url = "http://localhost:50021"
+speaker = 3
+queue_size = 3
 ```
