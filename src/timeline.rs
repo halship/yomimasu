@@ -7,8 +7,11 @@ use nostr_sdk::prelude::*;
 use once_cell::sync::Lazy;
 use regex::Regex;
 use rodio::{DeviceSinkBuilder, Player};
-use std::sync::Arc;
-use tokio::{select, sync::mpsc};
+use std::{collections::HashSet, sync::Arc, time::Duration};
+use tokio::{
+    select,
+    sync::{Mutex, mpsc},
+};
 use tokio_util::sync::CancellationToken;
 
 static URL_RE: Lazy<Regex> =
@@ -17,8 +20,9 @@ static NOSTR_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"nostr:[a-z0-9]+").unwra
 
 pub async fn run(config: Arc<Config>, cancel: CancellationToken) -> Result<()> {
     // プレイヤーオブジェクトを作成
-    let handle =
+    let mut handle =
         DeviceSinkBuilder::open_default_sink().context("failed to open default audio stream")?;
+    handle.log_on_drop(false);
     let player = Player::connect_new(&handle.mixer());
 
     // 読み上げジョブ設定
@@ -48,7 +52,21 @@ pub async fn run(config: Arc<Config>, cancel: CancellationToken) -> Result<()> {
     nostr_client.connect().await;
     tracing::info!("nostr client connected");
 
-    let filter = Filter::new().kind(Kind::TextNote).since(Timestamp::now());
+    // 既存イベント管理セット
+    let event_ids: Arc<Mutex<HashSet<EventId>>> = Arc::new(Mutex::new(HashSet::new()));
+
+    let filter = if config.use_follow_list {
+        let follow_list = get_follow_list(&nostr_client, &config).await?;
+        tracing::info!("followees count: {}", follow_list.len());
+
+        Filter::new()
+            .kind(Kind::TextNote)
+            .since(Timestamp::now())
+            .authors(follow_list)
+    } else {
+        Filter::new().kind(Kind::TextNote).since(Timestamp::now())
+    };
+
     nostr_client
         .subscribe(filter, None)
         .await
@@ -58,9 +76,18 @@ pub async fn run(config: Arc<Config>, cancel: CancellationToken) -> Result<()> {
         select! {
             result = nostr_client.handle_notifications(|notification| {
                 let tx = tx.clone();
+                let event_ids = event_ids.clone();
+
                 async move {
                     match notification {
                         RelayPoolNotification::Event { event, .. } => {
+                            let mut event_ids = event_ids.lock().await;
+                            if event_ids.contains(&event.id) {
+                                return Ok(false);
+                            } else {
+                                event_ids.insert(event.id);
+                            }
+
                             let content = sanitize(&event.content);
                             tracing::debug!("sanitized: {}", content);
 
@@ -95,4 +122,33 @@ fn sanitize(content: &str) -> String {
     let content = URL_RE.replace_all(&content, "");
     let content = NOSTR_RE.replace_all(&content, "");
     content.to_string()
+}
+
+async fn get_follow_list(
+    nostr_client: &nostr_sdk::Client,
+    config: &Config,
+) -> Result<Vec<PublicKey>> {
+    let pubkey = PublicKey::parse(&config.npub).context("invalid npub")?;
+    let filter = Filter::new().author(pubkey).kind(Kind::ContactList);
+
+    let events = nostr_client
+        .fetch_events_from(config.relay_urls.as_slice(), filter, Duration::from_secs(3))
+        .await
+        .context("failed to fetch follow list")?;
+
+    let event = events.iter().max_by_key(|event| event.created_at);
+
+    match event {
+        Some(event) => {
+            let result = event
+                .tags
+                .iter()
+                .filter(|tag| tag.kind() == TagKind::p())
+                .filter_map(|tag| tag.content())
+                .filter_map(|hex| PublicKey::from_hex(hex).ok())
+                .collect();
+            Ok(result)
+        }
+        None => Ok(Vec::new()),
+    }
 }

@@ -6,6 +6,8 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Deserialize, Serialize)]
 pub struct Config {
     pub relay_urls: Vec<String>,
+    pub npub: String,
+    pub use_follow_list: bool,
     pub voicevox_api_url: String,
     pub voicevox_speaker: i32,
 }
@@ -14,6 +16,8 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             relay_urls: vec!["wss://yabu.me/".to_string()],
+            npub: "".to_string(),
+            use_follow_list: false,
             voicevox_api_url: "http://localhost:50021".to_string(),
             voicevox_speaker: 3,
         }
@@ -30,7 +34,7 @@ impl Config {
         }
 
         let mut config_dir =
-            dirs::config_local_dir().ok_or(anyhow!("no system config directory"))?;
+            dirs::config_local_dir().ok_or_else(|| anyhow!("no system config directory"))?;
         config_dir.push("yomimasu");
 
         let mut path = config_dir.clone();
