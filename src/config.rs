@@ -73,3 +73,21 @@ impl Config {
         }
     }
 }
+
+pub fn create_config_file() -> anyhow::Result<Config> {
+    let mut config_dir =
+        dirs::config_local_dir().ok_or_else(|| anyhow!("no system config directory"))?;
+    config_dir.push("yomimasu");
+
+    let mut path = config_dir.clone();
+    path.push("config.toml");
+
+    if !fs::exists(&config_dir)? {
+        fs::create_dir(config_dir).context("failed to create config directory")?;
+    }
+
+    let config = Config::default();
+    let content = toml::to_string_pretty(&config)?;
+    fs::write(&path, content).context("failed to write default config")?;
+    Ok(config)
+}
