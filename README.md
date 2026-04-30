@@ -12,11 +12,19 @@ VOICEVOXに接続してNostrのkind:1イベントを読み上げるCLIアプリ�
 
 設定ファイルはTOML形式で記載してください。
 
-```
-Usage: yomimasu [OPTIONS]
+## 設定ファイル例
 
-Options:
-  -c, --config <CONFIG>  設定ファイルのパス
-  -h, --help             Print help
-  -V, --version          Print version
+```
+relay_urls = [
+    "wss://relay-jp.nostr.wirednet.jp/",
+    "wss://yabu.me/",
+    "wss://relay.damus.io/",
+    "wss://nrelay-jp.c-stellar.net/",
+    "wss://nos.lol/",
+    "wss://r.kojira.io/",
+]
+npub = "npubxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+use_follow_list = true
+voicevox_api_url = "http://localhost:50021"
+voicevox_speaker = 3
 ```
