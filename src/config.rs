@@ -4,22 +4,38 @@ use anyhow::{Context, Result, anyhow};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Deserialize, Serialize)]
-pub struct Config {
+pub struct NostrConfig {
     pub relay_urls: Vec<String>,
     pub npub: String,
     pub use_follow_list: bool,
-    pub voicevox_api_url: String,
-    pub voicevox_speaker: i32,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+pub struct SpeechConfig {
+    pub api_url: String,
+    pub speaker: i32,
+    pub queue_size: usize,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+pub struct Config {
+    pub nostr: NostrConfig,
+    pub speech: SpeechConfig,
 }
 
 impl Default for Config {
     fn default() -> Self {
         Self {
-            relay_urls: vec!["wss://yabu.me/".to_string()],
-            npub: "".to_string(),
-            use_follow_list: false,
-            voicevox_api_url: "http://localhost:50021".to_string(),
-            voicevox_speaker: 3,
+            nostr: NostrConfig {
+                relay_urls: vec!["wss://yabu.me/".to_string()],
+                npub: "".to_string(),
+                use_follow_list: false,
+            },
+            speech: SpeechConfig {
+                api_url: "http://localhost:50021".to_string(),
+                speaker: 3,
+                queue_size: 3,
+            },
         }
     }
 }

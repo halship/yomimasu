@@ -1,4 +1,4 @@
-use crate::config::Config;
+use crate::config::SpeechConfig;
 use anyhow::{Context, Result};
 use reqwest::Client;
 use rodio::{Decoder, Player, Source, source::Zero};
@@ -11,7 +11,7 @@ pub struct VoiceJob {
 pub async fn play_voice(
     player: &Player,
     client: &Client,
-    config: &Config,
+    config: &SpeechConfig,
     text: &str,
 ) -> Result<()> {
     let audio_query = get_audio_query(client, config, text).await?;
@@ -32,13 +32,10 @@ pub async fn play_voice(
     Ok(())
 }
 
-pub async fn get_audio_query(client: &Client, config: &Config, text: &str) -> Result<String> {
-    let params = [
-        ("text", text),
-        ("speaker", &config.voicevox_speaker.to_string()),
-    ];
+pub async fn get_audio_query(client: &Client, config: &SpeechConfig, text: &str) -> Result<String> {
+    let params = [("text", text), ("speaker", &config.speaker.to_string())];
     let res = client
-        .post(format!("{}/audio_query", config.voicevox_api_url))
+        .post(format!("{}/audio_query", config.api_url))
         .query(&params)
         .send()
         .await
@@ -49,12 +46,12 @@ pub async fn get_audio_query(client: &Client, config: &Config, text: &str) -> Re
 
 pub async fn get_synthesis(
     client: &Client,
-    config: &Config,
+    config: &SpeechConfig,
     audio_query: String,
 ) -> Result<Vec<u8>> {
-    let params = [("speaker", &config.voicevox_speaker.to_string())];
+    let params = [("speaker", &config.speaker.to_string())];
     let res = client
-        .post(format!("{}/synthesis", config.voicevox_api_url))
+        .post(format!("{}/synthesis", config.api_url))
         .query(&params)
         .body(audio_query)
         .send()

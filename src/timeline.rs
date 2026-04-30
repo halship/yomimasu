@@ -10,6 +10,7 @@ use rodio::{DeviceSinkBuilder, Player};
 use std::{collections::HashSet, sync::Arc, time::Duration};
 use tokio::{
     select,
+    sync::mpsc::error::TrySendError,
     sync::{Mutex, mpsc},
 };
 use tokio_util::sync::CancellationToken;
@@ -26,12 +27,13 @@ pub async fn run(config: Arc<Config>, cancel: CancellationToken) -> Result<()> {
     let player = Player::connect_new(&handle.mixer());
 
     // 読み上げジョブ設定
-    let (tx, mut rx) = mpsc::channel::<VoiceJob>(100);
+    let (tx, mut rx) = mpsc::channel::<VoiceJob>(config.speech.queue_size);
     let tx_config = Arc::clone(&config);
     let http_client = reqwest::Client::new();
     tokio::spawn(async move {
         while let Some(job) = rx.recv().await {
-            if let Err(err) = voice::play_voice(&player, &http_client, &tx_config, &job.text).await
+            if let Err(err) =
+                voice::play_voice(&player, &http_client, &tx_config.speech, &job.text).await
             {
                 tracing::warn!("voice failed: {err}");
             }
@@ -42,7 +44,7 @@ pub async fn run(config: Arc<Config>, cancel: CancellationToken) -> Result<()> {
 
     // クライアント設定
     let nostr_client = nostr_sdk::Client::default();
-    for url in &config.relay_urls {
+    for url in &config.nostr.relay_urls {
         nostr_client
             .add_read_relay(url)
             .await
@@ -55,7 +57,7 @@ pub async fn run(config: Arc<Config>, cancel: CancellationToken) -> Result<()> {
     // 既存イベント管理セット
     let event_ids: Arc<Mutex<HashSet<EventId>>> = Arc::new(Mutex::new(HashSet::new()));
 
-    let filter = if config.use_follow_list {
+    let filter = if config.nostr.use_follow_list {
         let follow_list = get_follow_list(&nostr_client, &config).await?;
         tracing::info!("followees count: {}", follow_list.len());
 
@@ -92,8 +94,15 @@ pub async fn run(config: Arc<Config>, cancel: CancellationToken) -> Result<()> {
                             tracing::debug!("sanitized: {}", content);
 
                             // 投稿内容を読み上げ
-                            if let Err(err) = tx.send(VoiceJob { text: content }).await {
-                                tracing::warn!("failed to send job: {err}");
+                            let job = VoiceJob { text: content };
+                            match tx.try_send(job) {
+                                Ok(_) => {},
+                                Err(TrySendError::Full(_job)) => {
+                                    tracing::warn!("full speech queue");
+                                }
+                                Err(TrySendError::Closed(_job)) => {
+                                    tracing::warn!("closed speech queue");
+                                }
                             }
                         }
                         _ => (),
@@ -128,11 +137,15 @@ async fn get_follow_list(
     nostr_client: &nostr_sdk::Client,
     config: &Config,
 ) -> Result<Vec<PublicKey>> {
-    let pubkey = PublicKey::parse(&config.npub).context("invalid npub")?;
+    let pubkey = PublicKey::parse(&config.nostr.npub).context("invalid npub")?;
     let filter = Filter::new().author(pubkey).kind(Kind::ContactList);
 
     let events = nostr_client
-        .fetch_events_from(config.relay_urls.as_slice(), filter, Duration::from_secs(3))
+        .fetch_events_from(
+            config.nostr.relay_urls.as_slice(),
+            filter,
+            Duration::from_secs(3),
+        )
         .await
         .context("failed to fetch follow list")?;
 
